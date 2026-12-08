@@ -1113,6 +1113,9 @@ func (s *OpenAIGatewayService) resolveOpenAIChannelPricing(ctx context.Context, 
 // ParseCodexRateLimitHeaders extracts Codex usage limits from response headers.
 // Exported for use in ratelimit_service when handling OpenAI 429 responses.
 func ParseCodexRateLimitHeaders(headers http.Header) *OpenAICodexUsageSnapshot {
+	if isCodexImagegenLimitHeaders(headers) { // hx patch: image allowance is not Codex usage
+		return nil
+	}
 	snapshot := &OpenAICodexUsageSnapshot{}
 	hasData := false
 
@@ -1300,6 +1303,10 @@ func (s *OpenAIGatewayService) updateCodexUsageSnapshot(ctx context.Context, acc
 
 func (s *OpenAIGatewayService) UpdateCodexUsageSnapshotFromHeaders(ctx context.Context, accountID int64, headers http.Header) {
 	if accountID <= 0 || headers == nil {
+		return
+	}
+	if isCodexImagegenLimitHeaders(headers) { // hx patch: record the image allowance on its own fields
+		s.updateCodexImagegenSnapshot(accountID, headers)
 		return
 	}
 	if snapshot := ParseCodexRateLimitHeaders(headers); snapshot != nil {
