@@ -145,6 +145,18 @@ func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Cont
 		return false
 	}
 
+	// hx patch: chatgpt.com/backend-api/codex/images/* only spends the account's image
+	// allowance. Its 429 ("The usage limit has been reached") names no image
+	// model and carries x-codex-* headers for the image window, so the generic
+	// path below would rate-limit the whole account and stop its text models,
+	// which still work. Keep it on the image scope.
+	if statusCode == http.StatusTooManyRequests && account != nil && account.Platform == PlatformOpenAI && isOpenAIImagesCodexDirectRequest(ctx) {
+		if s != nil && s.rateLimitService != nil {
+			_ = s.rateLimitService.HandleOpenAIImageQuota429(stateCtx, account, statusCode, headers, responseBody)
+		}
+		return false
+	}
+
 	// Self-built images requests always carry a matching image_generation tool, so a
 	// "tool choice not found in 'tools'" 400 means upstream revoked this account's
 	// image capability. Gated on the self-built marker: passthrough clients control
