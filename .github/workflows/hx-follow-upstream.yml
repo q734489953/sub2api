@@ -1,0 +1,181 @@
+# hx: follow upstream Wei-Shaw/sub2api releases with the hx patches.
+#
+# Every 6 hours (or by hand) this looks at upstream's latest release. If this
+# fork has no release of that version yet, it replays the commits on branch
+# hx/patches onto the upstream tag, runs the patch's tests, builds the
+# linux/amd64 server and publishes a release here with the same version and
+# the same asset names as upstream (sub2api_<ver>_linux_amd64.tar.gz and
+# checksums.txt). A patched sub2api's admin 更新 button reads releases from
+# this fork, so updating keeps the patches.
+#
+# Nothing is pushed except the release itself, so the built-in token is
+# enough. If the patches no longer apply or their tests fail, nothing is
+# published: servers stay on the last patched version and GitHub mails a
+# failure notice.
+name: hx follow upstream
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Upstream tag to patch and release (empty = upstream latest release)'
+        required: false
+        type: string
+      force:
+        description: 'Rebuild even if this fork already has a release with that tag'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hx-follow-upstream
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: Wei-Shaw/sub2api
+  PATCH_BRANCH: hx/patches
+  HX_GO_TESTS: 'CodexImageQuota|UsageLimitOutsideCodexImages|RecoverAfter(Text|Image)ModelTest|IgnoresImageAllowance|BuildCodexImagegen|ImageAllowanceDoesNotPause|ImageRateLimit|RecoverAccount'
+
+jobs:
+  follow:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pick the upstream release
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-}"
+          if [ -z "$tag" ]; then
+            tag="$(gh api "repos/$UPSTREAM/releases/latest" -q .tag_name)"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if [ "$FORCE" = "true" ]; then
+              echo "replace=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "$tag is already released in $GITHUB_REPOSITORY" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+
+      - uses: actions/checkout@v6
+        if: steps.pick.outputs.skip != 'true'
+        with:
+          ref: ${{ env.PATCH_BRANCH }}
+          fetch-depth: 0
+
+      - name: Replay hx/patches onto the upstream tag
+        if: steps.pick.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898231+github-actions[bot]@users.noreply.github.com'
+          git fetch --no-tags "https://github.com/$UPSTREAM.git" "refs/tags/$TAG:refs/tags/upstream/$TAG"
+          base="$(git merge-base HEAD "upstream/$TAG")"
+          patches="$(git rev-list --reverse "$base..HEAD")"
+          {
+            echo "### Replaying $PATCH_BRANCH onto upstream $TAG"
+            git log --format='- %h %s' "$base..HEAD"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          git checkout --detach "upstream/$TAG"
+          for c in $patches; do
+            if ! git cherry-pick -x "$c"; then
+              echo "::error::hx patch '$(git log -1 --format=%s "$c")' no longer applies to $TAG. Fix it on $PATCH_BRANCH, then rerun with tag=$TAG."
+              git cherry-pick --abort || true
+              exit 1
+            fi
+          done
+          version="$(tr -d '[:space:]' < backend/cmd/server/VERSION)"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::backend/cmd/server/VERSION at $TAG is $version"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-go@v6
+        if: steps.pick.outputs.skip != 'true'
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Test the patches (backend)
+        if: steps.pick.outputs.skip != 'true'
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          go vet -tags=unit ./internal/service/
+          go test -tags=unit ./internal/service/ -run "$HX_GO_TESTS" -count=1
+
+      - uses: pnpm/action-setup@v6
+        if: steps.pick.outputs.skip != 'true'
+        with:
+          version: 9
+      - uses: actions/setup-node@v6
+        if: steps.pick.outputs.skip != 'true'
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Test the patches and build the page (frontend)
+        if: steps.pick.outputs.skip != 'true'
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm exec vitest run src/components/account/__tests__/HxOpenAIImagegenQuota.spec.ts src/components/account/__tests__/AccountUsageCell.spec.ts
+          pnpm run build
+
+      - name: Build linux/amd64
+        if: steps.pick.outputs.skip != 'true'
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          test -f internal/web/dist/index.html
+          out="$RUNNER_TEMP/out/sub2api_${VERSION}_linux_amd64"
+          mkdir -p "$out"
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 go build -tags embed -trimpath \
+            -ldflags "-s -w -X main.Commit=$(git rev-parse HEAD) -X main.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ) -X main.BuildType=release" \
+            -o "$out/sub2api" ./cmd/server
+          cp ../LICENSE* ../README* "$out/" 2>/dev/null || true
+          cd "$RUNNER_TEMP/out"
+          tar -czf "sub2api_${VERSION}_linux_amd64.tar.gz" -C "sub2api_${VERSION}_linux_amd64" .
+          sha256sum "sub2api_${VERSION}_linux_amd64.tar.gz" > checksums.txt
+          cat checksums.txt
+
+      - name: Publish the release
+        if: steps.pick.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pick.outputs.tag }}
+          REPLACE: ${{ steps.pick.outputs.replace }}
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/notes.md"
+          {
+            echo "> Built by $GITHUB_REPOSITORY from upstream [$UPSTREAM $TAG](https://github.com/$UPSTREAM/releases/tag/$TAG) plus the hx patches:"
+            git log --format='> - %s' "upstream/$TAG..HEAD"
+            echo ">"
+            echo "> Source commit: $(git rev-parse HEAD) (not pushed; rebuild with this workflow)."
+            echo
+            gh release view "$TAG" -R "$UPSTREAM" --json body -q .body 2>/dev/null || true
+          } > "$notes"
+          if [ "$REPLACE" = "true" ]; then
+            gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes
+          fi
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" \
+            --target "${{ github.event.repository.default_branch }}" \
+            --title "Sub2API $VERSION (hx patched)" --notes-file "$notes" --latest \
+            "$RUNNER_TEMP/out/sub2api_${VERSION}_linux_amd64.tar.gz" "$RUNNER_TEMP/out/checksums.txt"
+          echo "Published $TAG" | tee -a "$GITHUB_STEP_SUMMARY"
