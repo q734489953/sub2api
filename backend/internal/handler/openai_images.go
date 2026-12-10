@@ -157,6 +157,7 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 
 	sessionHash := h.gatewayService.GenerateExplicitSessionHash(c, body)
 	requestCtx := service.WithOpenAIImageSizeRouting(service.WithOpenAIImagesEndpoint(service.WithOpenAIImageGenerationIntent(c.Request.Context())), parsed.Size)
+	requestCtx = service.WithHxOpenAIImagesModel(requestCtx, routingModel) // hx patch: lets the text auto-pause skip codex/images requests
 
 	maxAccountSwitches := h.maxAccountSwitches
 	switchCount := 0

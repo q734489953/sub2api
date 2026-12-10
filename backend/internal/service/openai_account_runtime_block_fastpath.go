@@ -191,6 +191,12 @@ func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Cont
 		s.rateLimitService.HandleOpenAICodexSparkRateLimit(stateCtx, account, canonicalModel[0], statusCode, headers, responseBody) {
 		return false
 	}
+	// hx patch: a 429 for the used-up Codex text allowance (5h/7d) only stops
+	// text requests; codex/images draws on its own allowance and keeps going.
+	if statusCode == http.StatusTooManyRequests && s.rateLimitService != nil &&
+		s.rateLimitService.HandleOpenAICodexTextQuota429(stateCtx, account, headers, responseBody) {
+		return false
+	}
 	if statusCode == http.StatusTooManyRequests {
 		s.markOpenAIOAuth429RateLimited(stateCtx, account, headers, responseBody)
 	}

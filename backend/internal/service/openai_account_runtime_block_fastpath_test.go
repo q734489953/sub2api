@@ -130,9 +130,13 @@ func TestOpenAI429FastPath_BlocksOAuthImmediatelyWhenSevenDayQuotaIsExhausted(t 
 	shouldDisable := svc.handleOpenAIAccountUpstreamError(context.Background(), account, http.StatusTooManyRequests, headers, []byte(`{"error":{"type":"rate_limit_error","code":"rate_limit_exceeded"}}`))
 
 	require.False(t, shouldDisable)
-	require.True(t, svc.isOpenAIAccountRuntimeBlocked(account))
-	require.Equal(t, 1, repo.setRateLimitedCalls)
-	require.Greater(t, time.Until(repo.lastRateLimitedUntil), 6*24*time.Hour)
+	// hx patch: the used-up 7d text allowance stops text requests only
+	// (openai:codex_text); codex/images keeps the account.
+	require.False(t, svc.isOpenAIAccountRuntimeBlocked(account))
+	require.Zero(t, repo.setRateLimitedCalls)
+	require.Equal(t, 1, repo.setModelRateLimitCalls)
+	require.Equal(t, hxCodexTextRateLimitKey, repo.lastModelRateLimitKey)
+	require.Greater(t, time.Until(repo.lastModelRateLimitedUntil), 6*24*time.Hour)
 	require.False(t, svc.ShouldRetryOpenAIOAuth429(account, headers, nil))
 }
 
