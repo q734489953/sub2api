@@ -39,7 +39,7 @@ concurrency:
 env:
   UPSTREAM: Wei-Shaw/sub2api
   PATCH_BRANCH: hx/patches
-  HX_GO_TESTS: 'CodexImageQuota|UsageLimitOutsideCodexImages|RecoverAfter(Text|Image)ModelTest|IgnoresImageAllowance|BuildCodexImagegen|ImageAllowanceDoesNotPause|ImageRateLimit|RecoverAccount'
+  HX_GO_TESTS: 'CodexImageQuota|UsageLimitOutsideCodexImages|RecoverAfter(Text|Image)ModelTest|IgnoresImageAllowance|BuildCodexImagegen|ImageAllowanceDoesNotPause|ImageRateLimit|RecoverAccount|TextQuota|CodexText|CodexImagesStill|ImagesExemption|AccountTest429|OtherOAuth429|AccountTestService_OpenAI429|OpenAI429FastPath|OpenAIPassthrough_RetryableStatusesTriggerFailover'
 
 jobs:
   follow:
