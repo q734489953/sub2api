@@ -135,18 +135,20 @@ func (s *RateLimitService) HandleOpenAIImageQuota429(ctx context.Context, accoun
 }
 
 // RecoverAccountAfterSuccessfulModelTest is RecoverAccountAfterSuccessfulTest
-// for a test that ran testedModel. A model that is not an image model keeps
-// the account's image-generation limit: text working does not mean the image
-// allowance is back.
+// for a test that ran testedModel. The account's text and image allowances are
+// separate, so a passing text model keeps the image-generation limit and a
+// passing image model keeps the Codex text limit.
 func (s *RateLimitService) RecoverAccountAfterSuccessfulModelTest(ctx context.Context, accountID int64, testedModel string) (*SuccessfulTestRecoveryResult, error) {
-	if isOpenAIImageGenerationModel(testedModel) {
-		return s.RecoverAccountAfterSuccessfulTest(ctx, accountID)
-	}
 	account, err := s.accountRepo.GetByID(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
-	keep := activeModelScopesToKeep(account, []string{openAIImageGenerationRateLimitKey})
+	// The other allowance is not shown to be back by this test.
+	other := openAIImageGenerationRateLimitKey
+	if isOpenAIImageGenerationModel(testedModel) {
+		other = hxCodexTextRateLimitKey
+	}
+	keep := activeModelScopesToKeep(account, []string{other})
 	if len(keep) == 0 {
 		return s.RecoverAccountAfterSuccessfulTest(ctx, accountID)
 	}

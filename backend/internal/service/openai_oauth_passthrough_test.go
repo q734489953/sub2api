@@ -268,8 +268,15 @@ func TestOpenAIGatewayService_OAuthMessagesBridgeDoesNotInjectDefaultInstruction
 
 type openAIPassthroughFailoverRepo struct {
 	stubOpenAIAccountRepo
-	rateLimitCalls []time.Time
-	overloadCalls  []time.Time
+	rateLimitCalls      []time.Time
+	overloadCalls       []time.Time
+	modelRateLimitCalls []time.Time // hx patch
+}
+
+// hx patch: a used-up Codex text allowance goes on the openai:codex_text scope.
+func (r *openAIPassthroughFailoverRepo) SetModelRateLimit(_ context.Context, _ int64, _ string, resetAt time.Time, _ ...string) error {
+	r.modelRateLimitCalls = append(r.modelRateLimitCalls, resetAt)
+	return nil
 }
 
 func (r *openAIPassthroughFailoverRepo) SetRateLimited(_ context.Context, _ int64, resetAt time.Time) error {
@@ -1578,9 +1585,11 @@ func TestOpenAIGatewayService_OpenAIPassthrough_RetryableStatusesTriggerFailover
 			}(),
 			expectFailover: true,
 			assertRepo: func(t *testing.T, repo *openAIPassthroughFailoverRepo, _ time.Time) {
-				require.Len(t, repo.rateLimitCalls, 1)
+				// hx patch: the text allowance 429 is on the openai:codex_text scope.
+				require.Empty(t, repo.rateLimitCalls)
+				require.Len(t, repo.modelRateLimitCalls, 1)
 				require.Empty(t, repo.overloadCalls)
-				require.True(t, time.Until(repo.rateLimitCalls[0]) > 24*time.Hour)
+				require.True(t, time.Until(repo.modelRateLimitCalls[0]) > 24*time.Hour)
 			},
 		},
 		{

@@ -2409,6 +2409,9 @@ func (s *AccountTestService) reconcileOpenAI429State(ctx context.Context, accoun
 	}
 
 	persistOpenAI429PlanType(ctx, s.accountRepo, account, body)
+	if s.hxReconcileScoped429(ctx, account, headers, body) { // hx patch: test 429 stays on its own allowance
+		return
+	}
 
 	var resetAt *time.Time
 	if calculated := calculateOpenAI429ResetTime(headers); calculated != nil {
