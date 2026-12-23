@@ -806,6 +806,12 @@ export default {
         passthroughModelFilterDesc:
           '使用账号模型白名单与映射的来源模型名筛选候选账号，映射目标不会改写透传请求的模型名。列表为空时允许所有模型。默认关闭。',
         flattenNamespaces: '摊平 Codex namespace 工具（兼容）',
+        textRequestsEnabled: '参与文本请求',
+        textRequestsEnabledDesc:
+          '关闭后调度器不会把该账号用于文本请求（Chat Completions / Responses / Codex），即使还有额度；生图请求不受影响。',
+        imageRequestsEnabled: '参与生图请求',
+        imageRequestsEnabledDesc:
+          '关闭后调度器不会把该账号用于生图请求（/v1/images/* 及带 image_generation 意图的 /responses）；文本请求不受影响。',
         flattenNamespacesDesc:
           '默认关闭：/responses 上的 namespace 工具声明原样转发，这正是 ChatGPT Codex 后端期望的形态。仅当该 OAuth 账号指向不认识 namespace 的兼容上游时才开启——摊平会把工具改名为 namespace__tool，使按 functions.<命名空间>.<工具> 寻址的模型（如 gpt-5.6 多智能体）无法调用。压缩（compact）请求不受该开关影响，始终摊平。',
         longContextBilling: 'API 长上下文计费',

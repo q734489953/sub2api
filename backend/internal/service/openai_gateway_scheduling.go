@@ -488,6 +488,12 @@ func openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx context.Con
 	if !account.IsOpenAICompatible() || !openAISchedulingPlatformMatchesAccount(ctx, account, platform) {
 		return "platform_mismatch"
 	}
+	if !hxOpenAICapabilityAllowsRequest(ctx, account, requestedModel) {
+		if hxOpenAIImageIntentRequest(ctx, requestedModel) {
+			return "image_capability_disabled"
+		}
+		return "text_capability_disabled"
+	}
 	if !account.IsSchedulableForModelWithContext(ctx, requestedModel) {
 		if account.IsSchedulable() {
 			return "model_rate_limited"

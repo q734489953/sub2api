@@ -676,6 +676,12 @@ export default {
         passthroughModelFilterDesc:
           'Use the account model whitelist and mapping source names to select this account. Mapping targets do not rename passthrough requests. An empty list allows all models. Disabled by default.',
         flattenNamespaces: 'Flatten Codex namespace tools (compatibility)',
+        textRequestsEnabled: 'Serve text requests',
+        textRequestsEnabledDesc:
+          'Disabled: the scheduler never picks this account for text requests (Chat Completions / Responses / Codex), even if quota remains. Image requests are unaffected.',
+        imageRequestsEnabled: 'Serve image generation requests',
+        imageRequestsEnabledDesc:
+          'Disabled: the scheduler never picks this account for image generation requests (/v1/images/* and /responses with image_generation intent). Text requests are unaffected.',
         flattenNamespacesDesc:
           'Disabled by default: Codex namespace tool declarations are forwarded as-is on /responses, which is what the ChatGPT Codex backend expects. Enable only when this OAuth account is routed to a relay that rejects namespace tools — flattening renames them to namespace__tool, which breaks models that address collaboration tools as functions.<namespace>.<tool>. Compaction requests always flatten regardless of this switch.',
         longContextBilling: 'API long-context pricing',

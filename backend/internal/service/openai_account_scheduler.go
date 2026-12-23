@@ -1824,6 +1824,12 @@ func (s *defaultOpenAIAccountScheduler) isAccountRequestCompatibleReason(ctx con
 	if openAICompositePoolActive(ctx) && !openAICompositePoolAllowsAccount(ctx, account) {
 		return false, "platform_mismatch"
 	}
+	if !hxOpenAICapabilityAllowsRequest(ctx, account, req.RequestedModel) {
+		if hxOpenAIImageIntentRequest(ctx, req.RequestedModel) {
+			return false, "image_capability_disabled"
+		}
+		return false, "text_capability_disabled"
+	}
 	if s != nil && s.service != nil && s.service.isOpenAIAccountRequestRuntimeBlocked(account, req.RequestedModel) {
 		return false, "runtime_blocked"
 	}
